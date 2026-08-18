@@ -1,0 +1,773 @@
+<!DOCTYPE html>
+<html lang="th" class="h-full">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Nutri Catch — เกมแยกหมู่อาหาร 5 หมู่</title>
+  
+  <!-- Fonts & Tailwind CSS -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            prompt: ['Prompt', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              50: '#f0fdf4',
+              100: '#dcfce7',
+              500: '#22c55e',
+              600: '#16a34a',
+              700: '#15803d',
+            },
+            protein: '#ef4444',    /* หมู่ 1 โปรตีน */
+            carb: '#f59e0b',       /* หมู่ 2 คาร์โบไฮเดรต */
+            mineral: '#10b981',    /* หมู่ 3 เกลือแร่/ผัก */
+            vitamin: '#8b5cf6',    /* หมู่ 4 วิตามิน/ผลไม้ */
+            fat: '#ec4899',        /* หมู่ 5 ไขมัน */
+          },
+          keyframes: {
+            bounceBit: {
+              '0%, 100%': { transform: 'translateY(-3%)' },
+              '50%': { transform: 'translateY(3%)' },
+            },
+            shake: {
+              '0%, 100%': { transform: 'translateX(0)' },
+              '20%, 60%': { transform: 'translateX(-10px)' },
+              '40%, 80%': { transform: 'translateX(10px)' },
+            },
+            pop: {
+              '0%': { transform: 'scale(0.8)', opacity: '0' },
+              '70%': { transform: 'scale(1.1)' },
+              '100%': { transform: 'scale(1)', opacity: '1' },
+            }
+          },
+          animation: {
+            'bounce-slow': 'bounceBit 3s infinite ease-in-out',
+            'shake': 'shake 0.4s ease-in-out',
+            'pop': 'pop 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275)',
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    body {
+      font-family: 'Prompt', sans-serif;
+      touch-action: manipulation;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    
+    .glass-card {
+      background: rgba(15, 23, 42, 0.88);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+    }
+
+    .basket-card {
+      transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .basket-card:hover, .basket-card:active {
+      transform: translateY(-4px) scale(1.02);
+      box-shadow: 0 0 15px rgba(168, 85, 247, 0.5);
+    }
+
+    /* Custom drag visuals */
+    .dragging {
+      opacity: 0.5;
+      transform: scale(0.95);
+    }
+
+    .drag-over {
+      transform: translateY(-8px) scale(1.05) !important;
+      box-shadow: 0 0 25px rgba(168, 85, 247, 0.8) !important;
+    }
+
+    /* Confetti Canvas */
+    #confetti-canvas {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 100;
+    }
+  </style>
+</head>
+
+<body class="bg-black text-white h-full flex flex-col justify-between overflow-x-hidden antialiased border-4 sm:border-8 border-purple-600 min-h-screen">
+
+  <canvas id="confetti-canvas"></canvas>
+
+  <!-- Topbar Header -->
+  <header class="w-full bg-slate-900/90 backdrop-blur-md border-b border-purple-800 sticky top-0 z-30 shadow-md">
+    <div class="max-w-4xl mx-auto px-4 py-3 flex items-center justify-between">
+      <a href="javascript:void(0)" onclick="resetToHome()" class="flex items-center gap-2 text-purple-300 hover:text-purple-100 transition font-medium text-sm sm:text-base">
+        <i class="fa-solid fa-house"></i>
+        <span class="hidden sm:inline">หน้าหลัก</span>
+      </a>
+
+      <div class="flex items-center gap-2">
+        <span class="text-2xl">🥗</span>
+        <h1 class="text-lg sm:text-xl font-bold bg-gradient-to-r from-purple-400 to-fuchsia-400 bg-clip-text text-transparent">
+          Nutri Catch
+        </h1>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button id="btn-sound" onclick="toggleSound()" aria-label="เปิด/ปิดเสียง" class="w-10 h-10 rounded-full bg-slate-800 border border-purple-500/50 hover:bg-slate-700 flex items-center justify-center text-purple-300 transition">
+          <i id="sound-icon" class="fa-solid fa-volume-high"></i>
+        </button>
+        <button id="btn-pause" onclick="pauseGame()" aria-label="พักเกม" class="w-10 h-10 rounded-full bg-slate-800 border border-purple-500/50 hover:bg-slate-700 flex items-center justify-center text-purple-300 transition">
+          <i class="fa-solid fa-pause"></i>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- HUD Dashboard -->
+  <section class="max-w-4xl w-full mx-auto px-4 pt-4">
+    <div class="grid grid-cols-3 gap-2 sm:gap-4 bg-slate-900 rounded-2xl p-3 sm:p-4 shadow-[0_0_15px_rgba(168,85,247,0.25)] border-2 border-purple-500">
+      <div class="flex flex-col items-center justify-center border-r border-slate-800">
+        <span class="text-xs sm:text-sm text-purple-300 font-medium flex items-center gap-1">
+          <i class="fa-solid fa-star text-amber-400"></i> คะแนน
+        </span>
+        <span id="hud-score" class="text-xl sm:text-3xl font-extrabold text-white tracking-tight">0</span>
+      </div>
+
+      <div class="flex flex-col items-center justify-center border-r border-slate-800">
+        <span class="text-xs sm:text-sm text-purple-300 font-medium flex items-center gap-1">
+          <i class="fa-regular fa-clock text-emerald-400"></i> เวลา
+        </span>
+        <span id="hud-time" class="text-xl sm:text-3xl font-extrabold text-emerald-400 tracking-tight">1:00</span>
+      </div>
+
+      <div class="flex flex-col items-center justify-center">
+        <span class="text-xs sm:text-sm text-purple-300 font-medium flex items-center gap-1">
+          <i class="fa-solid fa-bullseye text-purple-400"></i> ข้อที่
+        </span>
+        <span id="hud-extra" class="text-xl sm:text-3xl font-extrabold text-purple-300 tracking-tight">0/15</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Main Game Stage -->
+  <main class="max-w-4xl w-full mx-auto px-4 py-4 sm:py-6 flex-1 flex flex-col justify-between gap-6">
+    
+    <!-- Active Food Item Card -->
+    <div class="flex flex-col items-center justify-center relative">
+      <p class="text-purple-200 font-medium text-sm sm:text-base mb-3 flex items-center gap-2">
+        <i class="fa-solid fa-hand-pointer text-purple-400 animate-bounce"></i>
+        ลากอาหารนี้ลงตะกร้า หรือ แตะเลือกตะกร้าให้ถูกต้อง
+      </p>
+
+      <!-- Combo Indicator -->
+      <div id="combo-badge" class="hidden absolute -top-3 right-4 sm:right-20 bg-gradient-to-r from-amber-500 to-orange-500 text-white font-black text-xs sm:text-sm px-3 py-1 rounded-full shadow-lg animate-pop">
+        🔥 COMBO x<span id="combo-count">1</span>
+      </div>
+
+      <!-- Food Card -->
+      <div id="food-card" 
+           draggable="true"
+           class="w-full max-w-xs sm:max-w-sm bg-slate-900 rounded-3xl p-6 shadow-[0_0_20px_rgba(168,85,247,0.35)] border-2 border-purple-500 text-center cursor-grab active:cursor-grabbing hover:shadow-[0_0_30px_rgba(168,85,247,0.6)] transition-all duration-300 relative overflow-hidden group">
+        <div class="absolute inset-0 bg-gradient-to-b from-purple-950/30 to-transparent pointer-events-none"></div>
+        <div id="food-emoji" class="text-6xl sm:text-8xl mb-2 transition-transform duration-300 group-hover:scale-110 drop-shadow-md">🍚</div>
+        <div id="food-name" class="text-xl sm:text-2xl font-bold text-white tracking-wide">ข้าวสวย</div>
+        
+        <div class="mt-2 text-xs text-purple-300 flex items-center justify-center gap-1">
+          <i class="fa-solid fa-arrows-up-down-left-right"></i> ลากไปยังตะกร้าด้านล่าง
+        </div>
+      </div>
+    </div>
+
+    <!-- 5 Baskets Grid -->
+    <div class="w-full">
+      <h2 class="text-xs sm:text-sm font-semibold text-purple-300 uppercase tracking-wider text-center mb-3">
+        ตะกร้าหมู่อาหาร 5 หมู่
+      </h2>
+      <div id="baskets-container" class="grid grid-cols-2 sm:grid-cols-5 gap-2 sm:gap-3">
+        <!-- Javascript renders 5 baskets here -->
+      </div>
+    </div>
+  </main>
+
+  <!-- How To Play Modal -->
+  <div id="howto-modal" class="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4">
+    <div class="bg-slate-900 rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-[0_0_30px_rgba(168,85,247,0.4)] border-2 border-purple-500 animate-pop max-h-[90vh] overflow-y-auto text-white">
+      <div class="text-center mb-6">
+        <div class="w-16 h-16 bg-purple-950/80 rounded-2xl border border-purple-500 flex items-center justify-center mx-auto mb-3 text-3xl text-purple-300 shadow-inner">
+          🥗
+        </div>
+        <h2 class="text-2xl font-extrabold text-white">Nutri Catch — วิธีเล่น</h2>
+        <p class="text-purple-200 text-sm mt-1">ทดสอบความรู้และแยกแยะหมู่อาหาร 5 หมู่</p>
+      </div>
+
+      <div class="space-y-3 text-sm text-purple-100 mb-6">
+        <div class="flex items-start gap-3 p-3 bg-slate-800/80 border border-purple-900/60 rounded-xl">
+          <span class="w-6 h-6 rounded-full bg-purple-600 text-white flex items-center justify-center font-bold text-xs shrink-0 mt-0.5">1</span>
+          <p>ลากการ์ดอาหารหรือคลิกเลือกตะกร้าให้ตรงกับหมู่อาหารที่ถูกต้อง</p>
+        </div>
+        <div class="flex items-start gap-3 p-3 bg-slate-800/80 border border-purple-900/60 rounded-xl">
+          <span class="w-6 h-6 rounded-full bg-purple-600 text-white flex items-center justify-center font-bold text-xs shrink-0 mt-0.5">2</span>
+          <p>ตอบถูกติดต่อกันเพื่อทำ <b>Combo</b> รับคะแนนโบนัสพิเศษ!</p>
+        </div>
+        <div class="flex items-start gap-3 p-3 bg-slate-800/80 border border-purple-900/60 rounded-xl">
+          <span class="w-6 h-6 rounded-full bg-purple-600 text-white flex items-center justify-center font-bold text-xs shrink-0 mt-0.5">3</span>
+          <p>ตอบคำถามให้ได้มากที่สุดภายในเวลา <b>60 วินาที</b> (ทั้งหมด 15 ข้อ)</p>
+        </div>
+      </div>
+
+      <!-- Quick Reference 5 Groups -->
+      <div class="bg-slate-800/60 p-3 rounded-2xl mb-6 border border-purple-500/40">
+        <h3 class="font-bold text-xs text-purple-300 uppercase tracking-wider mb-2">คู่มือสรุป 5 หมู่:</h3>
+        <div class="grid grid-cols-1 gap-1.5 text-xs text-purple-200">
+          <div><b>หมู่ 1 โปรตีน:</b> เนื้อสัตว์, ไข่, นม, ถั่ว</div>
+          <div><b>หมู่ 2 คาร์โบไฮเดรต:</b> ข้าว, แป้ง, เผือก, มัน, น้ำตาล</div>
+          <div><b>หมู่ 3 เกลือแร่:</b> ผักชนิดต่างๆ</div>
+          <div><b>หมู่ 4 วิตามิน:</b> ผลไม้ชนิดต่างๆ</div>
+          <div><b>หมู่ 5 ไขมัน:</b> น้ำมัน, เนย, กะทิ</div>
+        </div>
+      </div>
+
+      <div class="flex gap-3">
+        <button type="button" onclick="startGame()" class="w-full py-3.5 bg-gradient-to-r from-purple-600 to-fuchsia-600 hover:from-purple-500 hover:to-fuchsia-500 text-white font-bold rounded-2xl shadow-lg shadow-purple-600/40 transition-all text-center">
+          เริ่มเล่นเกม! 🚀
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pause Modal -->
+  <div id="pause-modal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4">
+    <div class="bg-slate-900 rounded-3xl max-w-sm w-full p-6 text-center shadow-[0_0_30px_rgba(168,85,247,0.4)] border-2 border-purple-500 animate-pop text-white">
+      <div class="w-14 h-14 bg-amber-950/80 text-amber-400 border border-amber-500/50 rounded-full flex items-center justify-center text-2xl mx-auto mb-3">
+        <i class="fa-solid fa-pause"></i>
+      </div>
+      <h2 class="text-xl font-bold text-white mb-1">พักเกม</h2>
+      <p class="text-purple-200 text-sm mb-6">เกมถูกหยุดชั่วคราว</p>
+      
+      <div class="space-y-2">
+        <button onclick="resumeGame()" class="w-full py-3 bg-purple-600 hover:bg-purple-500 text-white font-bold rounded-xl transition shadow-lg shadow-purple-600/30">
+          เล่นต่อ
+        </button>
+        <button onclick="restartGame()" class="w-full py-3 bg-slate-800 hover:bg-slate-700 border border-purple-500/40 text-purple-200 font-bold rounded-xl transition">
+          เริ่มใหม่
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Game Result Modal -->
+  <div id="result-modal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-slate-900 rounded-3xl max-w-md w-full p-6 sm:p-8 shadow-[0_0_30px_rgba(168,85,247,0.4)] border-2 border-purple-500 animate-pop my-auto text-white">
+      <div class="text-center mb-4">
+        <div id="result-icon" class="text-5xl mb-2">🏆</div>
+        <h2 class="text-2xl font-black text-white">จบเกมแล้ว!</h2>
+        <p id="result-subtitle" class="text-purple-200 text-sm mt-1">ยอดเยี่ยมมาก!</p>
+      </div>
+
+      <!-- Score Card -->
+      <div class="bg-purple-950/40 border border-purple-500/60 rounded-2xl p-4 text-center mb-4">
+        <span class="text-xs uppercase font-bold tracking-wider text-purple-300">คะแนนรวมทั้งหมด</span>
+        <div id="result-score" class="text-4xl font-extrabold text-purple-200 my-1">0</div>
+        <div id="result-stats" class="text-xs text-purple-200 flex justify-center gap-4 mt-2 border-t border-purple-500/40 pt-2">
+          <span>ตอบถูก: <strong id="stat-correct" class="text-emerald-400">0</strong></span>
+          <span>ตอบผิด: <strong id="stat-wrong" class="text-rose-400">0</strong></span>
+          <span>สูงสุด คอมโบ: <strong id="stat-combo" class="text-amber-400">0x</strong></span>
+        </div>
+      </div>
+
+      <!-- Wrong Answers Review Section -->
+      <div id="result-wrong-container" class="mb-6 hidden">
+        <h3 class="text-xs font-bold text-purple-300 uppercase tracking-wider mb-2 flex items-center gap-1">
+          <i class="fa-solid fa-circle-xmark text-rose-400"></i> ข้อที่ตอบผิด / ควรทบทวน:
+        </h3>
+        <div id="result-wrong-list" class="max-h-36 overflow-y-auto space-y-2 pr-1 text-xs">
+          <!-- JS populates wrong items -->
+        </div>
+      </div>
+
+      <div class="flex gap-3">
+        <button onclick="restartGame()" class="w-full py-3.5 bg-gradient-to-r from-purple-600 to-fuchsia-600 hover:from-purple-500 hover:to-fuchsia-500 text-white font-bold rounded-xl shadow-lg shadow-purple-600/30 transition">
+          เล่นอีกครั้ง 🔄
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // --- DATA & CONSTANTS ---
+    const FOOD_GROUPS = [
+      { id: 1, name: "โปรตีน", desc: "เนื้อ นม ไข่ ถั่ว", bg: "bg-slate-900 border-rose-500/80 text-rose-300 hover:border-rose-400", badge: "bg-rose-500", icon: "🥩" },
+      { id: 2, name: "คาร์โบไฮเดรต", desc: "ข้าว แป้ง เผือก มัน", bg: "bg-slate-900 border-amber-500/80 text-amber-300 hover:border-amber-400", badge: "bg-amber-500", icon: "🍞" },
+      { id: 3, name: "เกลือแร่", desc: "ผักชนิดต่างๆ", bg: "bg-slate-900 border-emerald-500/80 text-emerald-300 hover:border-emerald-400", badge: "bg-emerald-500", icon: "🥦" },
+      { id: 4, name: "วิตามิน", desc: "ผลไม้ชนิดต่างๆ", bg: "bg-slate-900 border-purple-500/80 text-purple-300 hover:border-purple-400", badge: "bg-purple-500", icon: "🍎" },
+      { id: 5, name: "ไขมัน", desc: "น้ำมัน เนย กะทิ", bg: "bg-slate-900 border-pink-500/80 text-pink-300 hover:border-pink-400", badge: "bg-pink-500", icon: "🥑" },
+    ];
+
+    const FOOD_ITEMS = [
+      // หมู่ 1
+      { name: "อกไก่", emoji: "🍗", group: 1, groupName: "โปรตีน" },
+      { name: "ไข่ไก่", emoji: "🥚", group: 1, groupName: "โปรตีน" },
+      { name: "นมสด", emoji: "🥛", group: 1, groupName: "โปรตีน" },
+      { name: "เนื้อปลา", emoji: "🐟", group: 1, groupName: "โปรตีน" },
+      { name: "เต้าหู้", emoji: "🧈", group: 1, groupName: "โปรตีน" },
+      { name: "กุ้งสด", emoji: "🦐", group: 1, groupName: "โปรตีน" },
+
+      // หมู่ 2
+      { name: "ข้าวสวย", emoji: "🍚", group: 2, groupName: "คาร์โบไฮเดรต" },
+      { name: "ขนมปัง", emoji: "🍞", group: 2, groupName: "คาร์โบไฮเดรต" },
+      { name: "เส้นก๋วยเตี๋ยว", emoji: "🍜", group: 2, groupName: "คาร์โบไฮเดรต" },
+      { name: "มันฝรั่ง", emoji: "🥔", group: 2, groupName: "คาร์โบไฮเดรต" },
+      { name: "เผือก", emoji: "🍠", group: 2, groupName: "คาร์โบไฮเดรต" },
+      { name: "ข้าวแป้ง", emoji: "🥟", group: 2, groupName: "คาร์โบไฮเดรต" },
+
+      // หมู่ 3
+      { name: "บรอกโคลี", emoji: "🥦", group: 3, groupName: "เกลือแร่ (ผัก)" },
+      { name: "แครอท", emoji: "🥕", group: 3, groupName: "เกลือแร่ (ผัก)" },
+      { name: "ผักกาดหอม", emoji: "🥬", group: 3, groupName: "เกลือแร่ (ผัก)" },
+      { name: "มะเขือเทศ", emoji: "🍅", group: 3, groupName: "เกลือแร่ (ผัก)" },
+      { name: "ฟักทอง", emoji: "🎃", group: 3, groupName: "เกลือแร่ (ผัก)" },
+      { name: "แตงกวา", emoji: "🥒", group: 3, groupName: "เกลือแร่ (ผัก)" },
+
+      // หมู่ 4
+      { name: "กล้วยหอม", emoji: "🍌", group: 4, groupName: "วิตามิน (ผลไม้)" },
+      { name: "ส้มสด", emoji: "🍊", group: 4, groupName: "วิตามิน (ผลไม้)" },
+      { name: "แอปเปิ้ล", emoji: "🍎", group: 4, groupName: "วิตามิน (ผลไม้)" },
+      { name: "องุ่น", emoji: "🍇", group: 4, groupName: "วิตามิน (ผลไม้)" },
+      { name: "แตงโม", emoji: "🍉", group: 4, groupName: "วิตามิน (ผลไม้)" },
+      { name: "มะละกอ", emoji: "🥭", group: 4, groupName: "วิตามิน (ผลไม้)" },
+
+      // หมู่ 5
+      { name: "น้ำมันพืช", emoji: "🍾", group: 5, groupName: "ไขมัน" },
+      { name: "เนยสด", emoji: "🧈", group: 5, groupName: "ไขมัน" },
+      { name: "ชีส", emoji: "🧀", group: 5, groupName: "ไขมัน" },
+      { name: "กะทิ", emoji: "🥥", group: 5, groupName: "ไขมัน" },
+      { name: "น้ำมันมะกอก", emoji: "🫒", group: 5, groupName: "ไขมัน" },
+    ];
+
+    // --- GAME STATE VARIABLES ---
+    let score = 0;
+    let timeLeft = 60;
+    let totalQuestions = 15;
+    let currentQuestionIndex = 0;
+    let combo = 0;
+    let maxCombo = 0;
+    let correctCount = 0;
+    let wrongCount = 0;
+    let gameTimer = null;
+    let soundEnabled = true;
+    let isPlaying = false;
+    let isPaused = false;
+    
+    let activeFoodQueue = [];
+    let currentFood = null;
+    let wrongHistory = [];
+
+    // --- AUDIO SYSTEM (Web Audio API) ---
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+    function playSound(type) {
+      if (!soundEnabled) return;
+      try {
+        if (audioCtx.state === 'suspended') {
+          audioCtx.resume();
+        }
+
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+
+        const now = audioCtx.currentTime;
+
+        if (type === 'correct') {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(523.25, now); // C5
+          osc.frequency.exponentialRampToValueAtTime(659.25, now + 0.1); // E5
+          osc.frequency.exponentialRampToValueAtTime(783.99, now + 0.2); // G5
+          gain.gain.setValueAtTime(0.2, now);
+          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
+          osc.start(now);
+          osc.stop(now + 0.3);
+        } else if (type === 'wrong') {
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(220, now); // A3
+          osc.frequency.setValueAtTime(164.81, now + 0.15); // E3
+          gain.gain.setValueAtTime(0.2, now);
+          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.35);
+          osc.start(now);
+          osc.stop(now + 0.35);
+        } else if (type === 'combo') {
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(587.33, now); // D5
+          osc.frequency.exponentialRampToValueAtTime(880, now + 0.15); // A5
+          gain.gain.setValueAtTime(0.25, now);
+          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.25);
+          osc.start(now);
+          osc.stop(now + 0.25);
+        } else if (type === 'win') {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(440, now);
+          osc.frequency.setValueAtTime(554.37, now + 0.1);
+          osc.frequency.setValueAtTime(659.25, now + 0.2);
+          osc.frequency.setValueAtTime(880, now + 0.3);
+          gain.gain.setValueAtTime(0.3, now);
+          gain.gain.exponentialRampToValueAtTime(0.01, now + 0.6);
+          osc.start(now);
+          osc.stop(now + 0.6);
+        }
+      } catch (e) {
+        console.log("Audio play error", e);
+      }
+    }
+
+    function toggleSound() {
+      soundEnabled = !soundEnabled;
+      const icon = document.getElementById('sound-icon');
+      if (soundEnabled) {
+        icon.className = 'fa-solid fa-volume-high';
+      } else {
+        icon.className = 'fa-solid fa-volume-xmark';
+      }
+    }
+
+    // --- INIT BASKETS & DOM EVENTS ---
+    function renderBaskets() {
+      const container = document.getElementById('baskets-container');
+      container.innerHTML = '';
+
+      FOOD_GROUPS.forEach(group => {
+        const basket = document.createElement('div');
+        basket.className = `basket-card ${group.bg} border-2 rounded-2xl p-3 sm:p-4 text-center cursor-pointer shadow-sm flex flex-col items-center justify-between select-none relative overflow-hidden`;
+        basket.dataset.groupId = group.id;
+
+        basket.innerHTML = `
+          <div class="text-3xl sm:text-4xl mb-1 drop-shadow-sm">${group.icon}</div>
+          <div>
+            <div class="font-extrabold text-xs sm:text-sm leading-snug">หมู่ ${group.id} ${group.name}</div>
+            <div class="text-[10px] sm:text-xs opacity-80 mt-0.5">${group.desc}</div>
+          </div>
+        `;
+
+        // Click / Tap Event
+        basket.addEventListener('click', () => {
+          if (isPlaying && !isPaused) {
+            checkAnswer(group.id, basket);
+          }
+        });
+
+        // HTML5 Drag & Drop Listeners
+        basket.addEventListener('dragover', (e) => {
+          e.preventDefault();
+          basket.classList.add('drag-over');
+        });
+
+        basket.addEventListener('dragleave', () => {
+          basket.classList.remove('drag-over');
+        });
+
+        basket.addEventListener('drop', (e) => {
+          e.preventDefault();
+          basket.classList.remove('drag-over');
+          if (isPlaying && !isPaused) {
+            checkAnswer(group.id, basket);
+          }
+        });
+
+        container.appendChild(basket);
+      });
+    }
+
+    // Setup Drag for Food Card
+    function setupFoodCardDrag() {
+      const card = document.getElementById('food-card');
+      
+      card.addEventListener('dragstart', (e) => {
+        card.classList.add('dragging');
+        e.dataTransfer.setData('text/plain', 'food');
+      });
+
+      card.addEventListener('dragend', () => {
+        card.classList.remove('dragging');
+      });
+    }
+
+    // --- GAME LOGIC ---
+    function startGame() {
+      document.getElementById('howto-modal').classList.add('hidden');
+      document.getElementById('pause-modal').classList.add('hidden');
+      document.getElementById('result-modal').classList.add('hidden');
+
+      score = 0;
+      timeLeft = 60;
+      currentQuestionIndex = 0;
+      combo = 0;
+      maxCombo = 0;
+      correctCount = 0;
+      wrongCount = 0;
+      wrongHistory = [];
+      isPlaying = true;
+      isPaused = false;
+
+      // Shuffle foods for session
+      activeFoodQueue = [...FOOD_ITEMS].sort(() => Math.random() - 0.5).slice(0, totalQuestions);
+
+      updateHUD();
+      nextQuestion();
+
+      clearInterval(gameTimer);
+      gameTimer = setInterval(() => {
+        if (!isPaused && isPlaying) {
+          timeLeft--;
+          updateHUD();
+          if (timeLeft <= 0) {
+            endGame();
+          }
+        }
+      }, 1000);
+    }
+
+    function nextQuestion() {
+      if (currentQuestionIndex >= activeFoodQueue.length) {
+        endGame();
+        return;
+      }
+
+      currentFood = activeFoodQueue[currentQuestionIndex];
+      
+      const emojiEl = document.getElementById('food-emoji');
+      const nameEl = document.getElementById('food-name');
+      const cardEl = document.getElementById('food-card');
+
+      // Pop Animation
+      cardEl.classList.remove('animate-pop');
+      void cardEl.offsetWidth; // trigger reflow
+      cardEl.classList.add('animate-pop');
+
+      emojiEl.textContent = currentFood.emoji;
+      nameEl.textContent = currentFood.name;
+
+      updateHUD();
+    }
+
+    function checkAnswer(selectedGroupId, targetBasketElement) {
+      if (!currentFood) return;
+
+      const isCorrect = selectedGroupId === currentFood.group;
+
+      if (isCorrect) {
+        combo++;
+        if (combo > maxCombo) maxCombo = combo;
+        
+        const comboBonus = (combo - 1) * 20;
+        const points = 100 + comboBonus;
+        score += points;
+        correctCount++;
+
+        playSound(combo > 1 ? 'combo' : 'correct');
+        showFloatingText(`+${points}`, targetBasketElement, 'text-emerald-600');
+
+      } else {
+        combo = 0;
+        score = Math.max(0, score - 30);
+        wrongCount++;
+
+        wrongHistory.push({
+          food: currentFood.name,
+          emoji: currentFood.emoji,
+          correctGroup: currentFood.group,
+          groupName: FOOD_GROUPS.find(g => g.id === currentFood.group).name
+        });
+
+        playSound('wrong');
+        showFloatingText(`-30`, targetBasketElement, 'text-rose-600');
+
+        // Shake Food Card
+        const cardEl = document.getElementById('food-card');
+        cardEl.classList.remove('animate-shake');
+        void cardEl.offsetWidth;
+        cardEl.classList.add('animate-shake');
+      }
+
+      currentQuestionIndex++;
+      nextQuestion();
+    }
+
+    function showFloatingText(text, targetEl, colorClass) {
+      const rect = targetEl.getBoundingClientRect();
+      const el = document.createElement('div');
+      el.className = `fixed font-black text-xl ${colorClass} pointer-events-none z-50 animate-pop`;
+      el.style.left = `${rect.left + rect.width / 2 - 15}px`;
+      el.style.top = `${rect.top}px`;
+      el.textContent = text;
+
+      document.body.appendChild(el);
+
+      setTimeout(() => {
+        el.style.transform = 'translateY(-30px)';
+        el.style.opacity = '0';
+        el.style.transition = 'all 0.5s ease-out';
+      }, 50);
+
+      setTimeout(() => {
+        document.body.removeChild(el);
+      }, 600);
+    }
+
+    function updateHUD() {
+      document.getElementById('hud-score').textContent = score;
+      
+      const mins = Math.floor(timeLeft / 60);
+      const secs = timeLeft % 60;
+      document.getElementById('hud-time').textContent = `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+
+      document.getElementById('hud-extra').textContent = `${Math.min(currentQuestionIndex + 1, totalQuestions)}/${totalQuestions}`;
+
+      // Combo badge
+      const comboBadge = document.getElementById('combo-badge');
+      if (combo > 1) {
+        comboBadge.classList.remove('hidden');
+        document.getElementById('combo-count').textContent = combo;
+      } else {
+        comboBadge.classList.add('hidden');
+      }
+    }
+
+    // --- GAME CONTROLS & MODALS ---
+    function pauseGame() {
+      if (!isPlaying) return;
+      isPaused = true;
+      document.getElementById('pause-modal').classList.remove('hidden');
+    }
+
+    function resumeGame() {
+      isPaused = false;
+      document.getElementById('pause-modal').classList.add('hidden');
+    }
+
+    function restartGame() {
+      clearInterval(gameTimer);
+      startGame();
+    }
+
+    function resetToHome() {
+      clearInterval(gameTimer);
+      isPlaying = false;
+      isPaused = false;
+      document.getElementById('pause-modal').classList.add('hidden');
+      document.getElementById('result-modal').classList.add('hidden');
+      document.getElementById('howto-modal').classList.remove('hidden');
+    }
+
+    function endGame() {
+      isPlaying = false;
+      clearInterval(gameTimer);
+
+      playSound('win');
+      triggerConfetti();
+
+      document.getElementById('result-score').textContent = score;
+      document.getElementById('stat-correct').textContent = correctCount;
+      document.getElementById('stat-wrong').textContent = wrongCount;
+      document.getElementById('stat-combo').textContent = `${maxCombo}x`;
+
+      const subtitle = document.getElementById('result-subtitle');
+      const icon = document.getElementById('result-icon');
+
+      const accuracy = totalQuestions > 0 ? (correctCount / totalQuestions) * 100 : 0;
+      if (accuracy >= 80) {
+        icon.textContent = '🌟';
+        subtitle.textContent = 'เก่งมาก! คุณคือผู้เชี่ยวชาญโภชนาการ';
+      } else if (accuracy >= 50) {
+        icon.textContent = '👍';
+        subtitle.textContent = 'ทำได้ดี! ฝึกฝนอีกนิดจะเก่งยิ่งขึ้น';
+      } else {
+        icon.textContent = '💡';
+        subtitle.textContent = 'พยายามเข้าไว้! ลองเล่นอีกรอบนะ';
+      }
+
+      // Render Wrong Answer Review
+      const wrongContainer = document.getElementById('result-wrong-container');
+      const wrongList = document.getElementById('result-wrong-list');
+      wrongList.innerHTML = '';
+
+      if (wrongHistory.length > 0) {
+        wrongContainer.classList.remove('hidden');
+        wrongHistory.forEach(item => {
+          const div = document.createElement('div');
+          div.className = 'flex items-center justify-between bg-slate-800 border border-purple-900/60 p-2 rounded-lg text-purple-100';
+          div.innerHTML = `
+            <span>${item.emoji} <b>${item.food}</b></span>
+            <span class="text-purple-300 font-medium">หมู่ ${item.correctGroup} (${item.groupName})</span>
+          `;
+          wrongList.appendChild(div);
+        });
+      } else {
+        wrongContainer.classList.add('hidden');
+      }
+
+      document.getElementById('result-modal').classList.remove('hidden');
+    }
+
+    // --- SIMPLE CONFETTI EFFECT ---
+    function triggerConfetti() {
+      const canvas = document.getElementById('confetti-canvas');
+      const ctx = canvas.getContext('2d');
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+
+      const particles = [];
+      const colors = ['#22c55e', '#ef4444', '#f59e0b', '#8b5cf6', '#ec4899', '#3b82f6'];
+
+      for (let i = 0; i < 80; i++) {
+        particles.push({
+          x: Math.random() * canvas.width,
+          y: Math.random() * canvas.height - canvas.height,
+          size: Math.random() * 8 + 4,
+          color: colors[Math.floor(Math.random() * colors.length)],
+          vy: Math.random() * 3 + 2,
+          vx: Math.random() * 2 - 1,
+        });
+      }
+
+      let frame = 0;
+      function animate() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        particles.forEach(p => {
+          p.y += p.vy;
+          p.x += p.vx;
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+          ctx.fill();
+        });
+
+        frame++;
+        if (frame < 120) {
+          requestAnimationFrame(animate);
+        } else {
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+        }
+      }
+      animate();
+    }
+
+    // Window Init
+    window.onload = function() {
+      renderBaskets();
+      setupFoodCardDrag();
+    };
+  </script>
+</body>
+</html>
